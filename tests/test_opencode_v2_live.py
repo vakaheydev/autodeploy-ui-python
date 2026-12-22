@@ -20,7 +20,7 @@ from unittest.mock import Mock
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(not os.environ.get("AUTODEPLOY_TEST_OPENCODE"), reason="set AUTODEPLOY_TEST_OPENCODE to test real 2.0.32")
+@pytest.mark.skipif(not os.environ.get("AUTODEPLOY_TEST_OPENCODE"), reason="set AUTODEPLOY_TEST_OPENCODE to test OpenCode 2.x")
 @pytest.mark.parametrize("mcp_policy", ["none", "allow", "ask"])
 def test_real_v2_cli_turn_and_restoration(tmp_path, monkeypatch, mcp_policy):
     requests = []
@@ -110,7 +110,7 @@ def test_real_v2_cli_turn_and_restoration(tmp_path, monkeypatch, mcp_policy):
                               runtime_dir=runtime, startup_timeout=40, request_timeout=20)
     try:
         client = manager.create()
-        assert client.health().version == "2.0.32"
+        assert client.health().version in {"2.0.32", "2.6.6"}
         catalog = client.configured_model_catalog(agent_name="form-search")
         assert catalog.default.provider_id == "local"
         session = client.create_session("V2 integration test", agent="form-search", provider_id="local",

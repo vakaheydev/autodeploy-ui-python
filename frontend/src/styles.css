@@ -48,6 +48,17 @@ code, pre { font-family: 'Cascadia Code', 'SFMono-Regular', Consolas, monospace;
 .opencode-auth-hint { color: var(--muted); font-size: 13px; line-height: 1.6; margin: 0; }
 .modal-body > .opencode-auth-hint { margin-top: 20px; }
 
+.chat-workspace { display: grid; gap: 12px; min-width: 0; }
+.page-stack:has(.native-chat) .hero-panel { display: none; }
+.native-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.native-controls .button[aria-pressed="true"] { color: var(--primary); background: var(--primary-soft); }
+.native-controls span { color: var(--muted); font-size: 12px; margin-right: auto; }
+.native-start, .native-chat { background: var(--surface); padding: 18px; border: 1px solid var(--border); border-radius: var(--radius); }
+.native-start input { width: min(100%, 300px); border: 1px solid var(--border-strong); color: var(--text); background: var(--field); border-radius: 10px; font-size: 13px; padding: 11px; }
+.native-start p, .native-chat p { font-size: 13px; margin: 8px 0 14px; }
+.native-start [role="alert"] { color: var(--danger); }
+.native-chat iframe { display: block; width: 100%; height: max(540px, 72dvh); border: 1px solid var(--border); border-radius: 10px; margin-top: 14px; }
+
 .app-shell { min-height: 100vh; display: grid; grid-template-columns: 238px minmax(0, 1fr); }
 .sidebar { position: sticky; top: 0; height: 100vh; padding: 24px 16px 18px; background: var(--surface); border-right: 1px solid var(--border); color: var(--muted); display: flex; flex-direction: column; z-index: 20; }
 .brand { display: flex; gap: 11px; align-items: center; padding: 0 9px 26px; color: var(--text); }

@@ -20,7 +20,7 @@ from webapp.api import router
 @pytest.mark.integration
 @pytest.mark.skipif(
     not os.environ.get("AUTODEPLOY_TEST_OPENCODE"),
-    reason="set AUTODEPLOY_TEST_OPENCODE to test real 2.0.32",
+    reason="set AUTODEPLOY_TEST_OPENCODE to test OpenCode 2.x",
 )
 @pytest.mark.parametrize("saved_username", ["opencode", "legacy-user", ""])
 def test_external_generated_password_login(tmp_path, saved_username):
@@ -75,7 +75,7 @@ def test_external_generated_password_login(tmp_path, saved_username):
             state = result.json()
             assert state["state"] == "ready", state["message"]
             assert state["auth_required"] is False
-            assert state["version"] == "2.0.32"
+            assert state["version"] in {"2.0.32", "2.6.6"}
             assert state["ownership"] == "external"
             assert process.poll() is None
             assert password not in result.text

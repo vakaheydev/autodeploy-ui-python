@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from config.categories import CATEGORIES, CATEGORY_ORDER
 from config.environments import ENVIRONMENTS, OPENCODE_SERVER_PASSWORD_KEY
 from opencode_integration.manager import OpenCodeManagerError
+from opencode_integration.client_v2 import supports_native_chat
 from forms.registry import FormRegistry
 from tickets import TicketNotFound, TicketUserError
 from webapp.configuration import SettingsValidationError, settings_snapshot, update_settings
@@ -747,7 +748,8 @@ def poll_submission(submission_id: str, request: Request):
 
 @router.get("/opencode/status", tags=["opencode"])
 def opencode_status(request: Request):
-    return dataclasses.asdict(container(request).opencode_manager.status)
+    status = container(request).opencode_manager.status
+    return {**dataclasses.asdict(status), "native_chat": supports_native_chat(status.version)}
 
 
 @router.post("/opencode/authenticate", tags=["opencode"])

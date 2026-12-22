@@ -67,6 +67,23 @@ def search_reference_mentions(
         translate(exc)
 
 
+class NativeChatRequest(ChatSessionRequest):
+    ticket_id: str = Field(default="", max_length=200)
+
+
+@router.post("/native", status_code=status.HTTP_201_CREATED)
+def native_chat(body: NativeChatRequest, request: Request, response: Response):
+    if (request.headers.get("origin") != f"http://{request.headers.get('host')}"
+            or request.headers.get("sec-fetch-site") != "same-origin"
+            or request.headers.get("x-autodeploy-native") != "1"):
+        raise HTTPException(status_code=403, detail="Откройте чат на странице AutoDeploy")
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return service(request).open_native_chat(body.environment, body.ticket_id)
+    except Exception as exc:
+        translate(exc)
+
+
 @router.post("/sessions", status_code=status.HTTP_201_CREATED)
 def create_session(_body: ChatSessionRequest, request: Request):
     try:

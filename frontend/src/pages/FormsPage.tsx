@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { Boxes, ChevronDown, Clock3, FileJson, RefreshCw, Search, Sparkles, Trash2, X } from '../components/Icons'
 import { EmptyState, ErrorBanner, Spinner } from '../components/Feedback'
@@ -12,7 +12,8 @@ type CatalogTab = 'forms' | 'drafts'
 
 export function FormsPage() {
   const [query, setQuery] = useState('')
-  const [tab, setTab] = useState<CatalogTab>('forms')
+  const [params] = useSearchParams()
+  const [tab, setTab] = useState<CatalogTab>(params.get('tab') === 'drafts' ? 'drafts' : 'forms')
   const [deleting, setDeleting] = useState('')
   const { setEnvironments } = useEnvironment()
   const forms = useAsync<Catalog>((signal) => api('/api/v1/catalog', { signal }), [])

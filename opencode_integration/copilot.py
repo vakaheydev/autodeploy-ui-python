@@ -482,6 +482,7 @@ class UnifiedCopilot:
         self._allowed_mcp = tuple(allowed_mcp)
         self._mcp_configuration = mcp_configuration
         self._mcp_config_signature = ""
+        self._native_instructions = ""
         self._configured_repository_mcp = repository_mcp.strip()
         self._allow_repository_git_pull = bool(allow_repository_git_pull)
         self._max_context_chars = max(10_000, min(500_000, int(max_context_chars)))
@@ -625,6 +626,62 @@ class UnifiedCopilot:
         self._last_session_status_signature = ""
         self._on_session(None)
 
+    def prepare_native_chat(self, *, environment: str, provider_id: str, model_id: str,
+                            variant: str, ticket_id: str = "") -> str:
+        """Seed the restricted workflow without generating an assistant turn."""
+        with self._operation_lock:
+            self._provider_id, self._model_id, self._variant = provider_id, model_id, variant
+
+            def notify(_message):
+                pass
+
+            context = self._context_builder.build(
+                ticket_id=ticket_id, environment=environment, cancel_event=None, on_progress=notify,
+            ) if ticket_id else None
+            self._ensure_session(notify, native=True)
+            # Keep trusted instructions out of the visible transcript. Ticket
+            # contents must stay in the untrusted user channel.
+            instructions = MCP_COPILOT_SYSTEM_RULES + "\n" + build_mcp_copilot_session_context(
+                workflow_id=self._workflow_id, environment=environment,
+                autodeploy_mcp_available=AUTODEPLOY_MCP_NAME in self._active_mcp,
+                repository_mcp=self._active_repository_mcp,
+                other_mcp=tuple(name for name in self._active_mcp if name != self._active_repository_mcp),
+                allow_repository_git_pull=self._allow_repository_git_pull,
+            ) + self._policy_context()
+            if context:
+                self._client.add_session_context(
+                    session_id=self._require_session(), system=instructions,
+                    agent=AUTODEPLOY_COPILOT_AGENT, provider_id=provider_id, model_id=model_id,
+                    variant=variant, prompt=build_copilot_ticket_context(
+                        ticket_id=context.ticket_id, environment=environment, itsm_data=context.itsm,
+                        ado_data=context.ado, context_warnings=context.warnings,
+                        ticket_type=context.ticket_type, ai_instructions=context.ai_instructions,
+                    ),
+                )
+            else:
+                self._client.set_native_instructions(self._require_session(), instructions)
+            self._native_instructions = instructions
+            self._session_context_initialized = True
+            self._current_environment = environment
+            return self._require_session()
+
+    def _policy_context(self) -> str:
+        if not self._mcp_config_signature:
+            return ""
+        rules = json.loads(self._mcp_config_signature).get("rules", [])
+        return "\nTRUSTED_MCP_OPERATOR_POLICIES\n" + json.dumps(rules, ensure_ascii=False) + "\nEND_TRUSTED_MCP_OPERATOR_POLICIES"
+
+    def check_native_client(self, client) -> None:
+        if self._client is not client or (
+            self._mcp_configuration and
+            json.dumps(self._mcp_configuration(), sort_keys=True) != self._mcp_config_signature
+        ):
+            raise RuntimeError("Настройки изменились. Создайте новый чат AutoDeploy.")
+
+    def native_turn_id(self, client) -> str:
+        self.check_native_client(client)
+        return client.native_turn_id(self._require_session())
+
     def ask(
         self,
         message: str,
@@ -715,7 +772,7 @@ class UnifiedCopilot:
                         draft_context=draft_context,
                         operator_references=operator_references,
                     ),
-                    system=MCP_COPILOT_SYSTEM_RULES,
+                    system=self._native_instructions or MCP_COPILOT_SYSTEM_RULES,
                     agent=AUTODEPLOY_COPILOT_AGENT,
                     provider_id=provider_id,
                     model_id=model_id,
@@ -874,7 +931,7 @@ class UnifiedCopilot:
             )
             return outcome
 
-    def _ensure_session(self, notify: Callable[[str], None]) -> None:
+    def _ensure_session(self, notify: Callable[[str], None], *, native: bool = False) -> None:
         if self._session_id is not None and self._mcp_configuration is None:
             return
         configuration = self._mcp_configuration() if self._mcp_configuration else {}
@@ -946,7 +1003,7 @@ class UnifiedCopilot:
             ])
             return
         self._session_id = self._client.create_session(
-            "",
+            "AutoDeploy" if native else "",
             agent=AUTODEPLOY_COPILOT_AGENT,
             provider_id=self._provider_id,
             model_id=self._model_id,
@@ -955,7 +1012,7 @@ class UnifiedCopilot:
             mcp_tool_allowlist=allowlist,
             mcp_tool_asklist=asklist,
             metadata={
-                "source": "gravitee-autodeploy-ui-copilot",
+                "source": "gravitee-autodeploy-native" if native else "gravitee-autodeploy-ui-copilot",
                 "workflow_id": self._workflow_id,
             },
         )
@@ -1021,10 +1078,7 @@ class UnifiedCopilot:
                     **common,
                 )
             )
-            if self._mcp_config_signature:
-                prompt += "\nTRUSTED_MCP_OPERATOR_POLICIES\n" + json.dumps(
-                    json.loads(self._mcp_config_signature).get("rules", []), ensure_ascii=False,
-                ) + "\nEND_TRUSTED_MCP_OPERATOR_POLICIES"
+            prompt += self._policy_context()
             self._client.add_session_context(
                 session_id=self._require_session(),
                 prompt=prompt,

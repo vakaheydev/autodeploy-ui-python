@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -57,7 +57,7 @@ function mount(overrides: Record<string, unknown> = {}, reject = false) {
   return { state, fetch, user: userEvent.setup() }
 }
 
-afterEach(() => { window.localStorage.clear(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); window.localStorage.clear(); vi.unstubAllGlobals() })
 
 describe('Native OpenCode queue', () => {
   it('does not show a queue during ordinary generation without follow-ups', async () => {

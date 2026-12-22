@@ -69,14 +69,19 @@ export function ITSMPromptSettings({
     const index = Number(match[1])
     if (!Number.isInteger(index) || index < 0 || index >= draft.length) return
     setSelectedIndex(index)
+    let timer: number
     const focus = (remaining: number) => {
       const element = window.document.getElementById(focusTarget) as HTMLInputElement | HTMLTextAreaElement | null
-      if (!element && remaining > 0) return window.setTimeout(() => focus(remaining - 1), 40)
+      if (!element && remaining > 0) {
+        timer = window.setTimeout(() => focus(remaining - 1), 40)
+        return
+      }
       element?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
       element?.focus({ preventScroll: true })
       element?.select()
     }
-    window.setTimeout(() => focus(15), 0)
+    timer = window.setTimeout(() => focus(15), 0)
+    return () => window.clearTimeout(timer)
   }, [draft.length, focusTarget, loading])
 
   const changed = useMemo(

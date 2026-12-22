@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { Boxes, ClipboardList, History, Puzzle, Search, ServerCog, Sparkles } from '../components/Icons'
-import { Copilot } from '../components/Copilot'
+import { ChatWorkspace } from '../components/ChatWorkspace'
 
-interface Status { state: string; address: string; message: string }
+interface Status { state: string; address: string; message: string; native_chat?: boolean }
 
 const modules = [
   { to: '/search', icon: Search, title: 'Поиск', text: 'Найдите API и приложения во всех окружениях.', accent: 'blue' },
@@ -33,7 +33,7 @@ export function HomePage() {
         <h1 className="hero-title"><Sparkles aria-hidden="true" /> Gravitee AutoDeploy</h1>
       </section>
 
-      {status?.state === 'ready' && <Copilot />}
+      {status?.state === 'ready' && <ChatWorkspace address={status.address} native={status.native_chat} />}
 
       <section>
         <div className="section-heading"><div><span className="eyebrow">Модули</span><h2>Выберите действие</h2></div></div>

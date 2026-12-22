@@ -30,6 +30,7 @@ from config.mcp_profiles import (
 from forms.registry import FormRegistry
 from opencode_integration.agent import ConversationEvent, FormExtractorAgent
 from opencode_integration.client import opencode_context_tokens, opencode_message_duration
+from opencode_integration.client_v2 import supports_native_chat
 from opencode_integration.copilot import (
     CopilotOutcome,
     UnifiedCopilot,
@@ -156,6 +157,7 @@ class WebAIService:
     def __init__(self, container: Any) -> None:
         self.container = container
         self._sessions: dict[str, WebCopilotSession] = {}
+        self._native_sessions: dict[str, WebCopilotSession] = {}
         self._handoffs: dict[str, AIHandoff] = {}
         self._extractions: dict[str, ExtractionJob] = {}
         self._drafts = FormDraftStore(container)
@@ -165,6 +167,39 @@ class WebAIService:
         self._session_discovery_client = 0
 
     def create_session(self) -> dict[str, Any]:
+        session = self._new_session()
+        with self._lock:
+            self._sessions[session.id] = session
+        return self.snapshot(session.id, include_events=True)
+
+    def open_native_chat(self, environment: str, ticket_id: str = "") -> dict[str, Any]:
+        manager = self.container.opencode_manager
+        client = manager.client
+        status = manager.status
+        if environment not in ENVIRONMENT_MAP:
+            raise ValueError("Неизвестное окружение")
+        if not client or status.state != "ready" or not supports_native_chat(status.version):
+            raise RuntimeError("Для встроенного чата нужен подключённый OpenCode 2.6.6 или новее в ветке 2.x")
+        session = self._new_session(native=True)
+        session.active_environment = environment
+        try:
+            sid = session.copilot.prepare_native_chat(
+                environment=environment, ticket_id=ticket_id.strip(), provider_id=session.provider_id,
+                model_id=session.model_id, variant=session.default_variant,
+            )
+            if manager.client is not client or client.base_url != status.address.rstrip("/"):
+                raise RuntimeError("Подключение OpenCode изменилось. Повторите попытку.")
+            # Never grant a browser automatic access to an independently managed server.
+            pair = client.native_pair_code() if status.ownership == "owned" else None
+        except Exception:
+            session.copilot.close()
+            raise
+        with self._lock:
+            self._native_sessions[session.id] = session
+        return {"address": client.base_url, "session_id": sid, "pair": pair, "mcp": self.container.settings.mcp_enabled,
+                "provider": session.provider_id, "model": session.model_id}
+
+    def _new_session(self, *, native: bool = False) -> WebCopilotSession:
         client = self.container.opencode_manager.client
         if client is None:
             raise RuntimeError("OpenCode Server не подключён")
@@ -172,6 +207,8 @@ class WebAIService:
         if not model_catalog.models:
             raise RuntimeError("В opencode.json не найдено настроенных моделей")
         selected = model_catalog.default
+        if native and selected is None:
+            raise RuntimeError("Настройте модель по умолчанию в OpenCode и повторите попытку")
         if selected is None:
             first = model_catalog.models[0]
             provider_id, model_id, default_variant = first.provider_id, first.model_id, ""
@@ -202,9 +239,7 @@ class WebAIService:
             "title": "Сессия готова",
             "detail": "История и контекст сохраняются между сообщениями.",
         })
-        with self._lock:
-            self._sessions[workflow_id] = session
-        return self.snapshot(workflow_id, include_events=True)
+        return session
 
     def _compose_session(
         self,
@@ -752,7 +787,7 @@ class WebAIService:
         resolved_mentions = self._reference_mentions.resolve(environment, mentions)
         if delivery not in {"queue", "steer"}:
             raise ValueError("Некорректный режим отправки")
-        session = self._session(session_id)
+        session = self._draft_session(session_id) if refining_draft_id else self._session(session_id)
         with session.condition:
             if session.busy:
                 if refining_draft_id or draft_context is not None or _resume_queue:
@@ -1107,7 +1142,7 @@ class WebAIService:
         return self._reference_mentions.search(environment, query, limit)
 
     def cancel(self, session_id: str) -> None:
-        session = self._session(session_id)
+        session = self._draft_session(session_id)
         with session.condition:
             session.queue_ready = False
             if session.cancel_event:
@@ -1509,6 +1544,11 @@ class WebAIService:
     def delete_draft(self, draft_id: str) -> None:
         self._drafts.delete(draft_id)
 
+    def _draft_session(self, workflow_id: str) -> WebCopilotSession:
+        with self._lock:
+            native = self._native_sessions.get(workflow_id)
+        return native or self._session(workflow_id)
+
     def refine_draft(
         self,
         draft_id: str,
@@ -1518,10 +1558,22 @@ class WebAIService:
         pending_fields: Sequence[str] = (),
     ) -> dict[str, Any]:
         draft = self._drafts.require(draft_id)
-        session = self._session(draft.workflow_id)
+        session = self._draft_session(draft.workflow_id)
         with session.condition:
             if session.busy:
                 raise RuntimeError("Copilot уже выполняет другой запрос")
+            if draft.workflow_id in self._native_sessions:
+                client = self.container.opencode_manager.client
+                session.copilot.check_native_client(client)
+                sid = session.copilot.session_id
+                if client.native_running(sid):
+                    raise RuntimeError("Дождитесь завершения ответа OpenCode")
+                info = client.get_session(sid)
+                if info.get("agent") != "autodeploy-copilot":
+                    raise RuntimeError("Верните агента AutoDeploy в OpenCode")
+                model = info.get("model") or {}
+                session.provider_id = model.get("providerID") or session.provider_id
+                session.model_id = model.get("id") or session.model_id
         draft = self._drafts.begin_refinement(
             draft_id,
             current_values=current_values,
@@ -1637,8 +1689,18 @@ class WebAIService:
 
     def close(self) -> None:
         with self._lock:
+            native = list(self._native_sessions.values())
+            self._native_sessions.clear()
             session_ids = list(self._sessions)
             extraction_ids = list(self._extractions)
+        for session in native:
+            if session.cancel_event:
+                session.cancel_event.set()
+            session.copilot.detach()
+            session.form_search.close()
+            if session.active_researcher:
+                session.active_researcher.cancel()
+                session.active_researcher.close()
         for job_id in extraction_ids:
             try:
                 self.close_extraction(job_id, cancel=True)
@@ -2004,6 +2066,24 @@ class WebAIService:
             )
 
     def _active_workflow(self, workflow_id: str) -> tuple[WebCopilotSession, str]:
+        # Native turns bypass start_message. Only the matching running OpenCode
+        # session can activate its workflow, never a browser-provided busy flag.
+        with self._lock:
+            native = self._native_sessions.get(workflow_id)
+        if native is not None:
+            with native.condition:
+                turn = native.copilot.native_turn_id(self.container.opencode_manager.client)
+                if native.busy and native.refining_draft_id:
+                    if not native.cancel_event or native.cancel_event.is_set():
+                        raise RuntimeError("Уточнение отменено")
+                    return native, native.job_id
+                if turn != native.job_id:
+                    if native.cancel_event:
+                        native.cancel_event.set()
+                    native.job_id = turn
+                    native.cancel_event = threading.Event()
+                    native.turn_draft_ids.clear()
+                return native, turn
         session = self._session(str(workflow_id))
         with session.condition:
             if not session.copilot.mcp_native:

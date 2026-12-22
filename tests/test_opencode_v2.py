@@ -401,6 +401,27 @@ def test_native_catalog_variants_enabled_models_and_agent_default():
     assert "secret" not in repr(catalog)
 
 
+def test_native_web_route_and_short_lived_pairing_are_separate():
+    client = Client([{"version": "2.6.6"}, {"code": "pair_123"}, {"code": "bad&code"}])
+    client.health()
+    assert client.session_web_url("ses_test") == client.base_url + "/?session=ses_test"
+    assert client.native_pair_code() == "pair_123"
+    assert client.calls[-1] == ("POST", "/api/pair", None)
+    with pytest.raises(OpenCodeError):
+        client.native_pair_code()
+
+
+def test_native_workflow_requires_its_own_running_copilot():
+    active = {"data": {"ses_test": {"type": "running"}}}
+    client = Client([{"data": {}}, active, {"data": {"agent": "build", "time": {"busy": 1}}},
+                     active, {"data": {"agent": "autodeploy-copilot", "time": {"busy": 2}}}])
+    with pytest.raises(OpenCodeError):
+        client.native_turn_id("ses_test")
+    with pytest.raises(OpenCodeError):
+        client.native_turn_id("ses_test")
+    assert client.native_turn_id("ses_test") == "ses_test:2"
+
+
 def test_web_url_uses_server_scoped_route_without_credential():
     client = OpenCodeV2Client("http://127.0.0.1:4096", password="secret")
     key = base64.urlsafe_b64encode(client.base_url.encode()).decode().rstrip("=")

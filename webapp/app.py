@@ -37,7 +37,8 @@ def _secure_response(response, path: str):  # noqa: ANN001
     response.headers["permissions-policy"] = "camera=(), microphone=(), geolocation=()"
     response.headers["content-security-policy"] = (
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-        "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'"
+        "img-src 'self' data:; connect-src 'self'; frame-src http://127.0.0.1:*; "
+        "frame-ancestors 'none'; base-uri 'self'"
     )
     if path == "/" or path.endswith("index.html"):
         response.headers["cache-control"] = "no-cache"

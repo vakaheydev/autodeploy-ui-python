@@ -1,4 +1,4 @@
-"""OpenCode 2.0.32 transport, projected onto AutoDeploy's stable AI contract.
+"""OpenCode 2.x transport, projected onto AutoDeploy's stable AI contract.
 
 The V1 client supplies localhost/auth and JSON-validation primitives.
 V2 prompts are durable inbox items; only a subsequent idle marker completes a
@@ -70,10 +70,16 @@ def _message(raw: Mapping[str, Any], session_id: str) -> dict[str, Any]:
     return {"info": info, "parts": parts}
 
 
+def supports_native_chat(version: str) -> bool:
+    match = re.fullmatch(r"v?2\.(\d+)\.(\d+)", version)
+    return bool(match and tuple(map(int, match.groups())) >= (6, 6))
+
+
 class OpenCodeV2Client(OpenCodeClient):
     """Native V2 API; no fallback that could silently drop session permissions."""
 
     supports_message_queue = True
+    _query_session_route = False
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -220,8 +226,35 @@ class OpenCodeV2Client(OpenCodeClient):
     def session_web_url(self, session_id: str) -> str:
         # Reuse validation; the V2 UI removed directory-scoped routes.
         super().session_web_url(session_id)
+        if self._query_session_route:
+            return f"{self.base_url}/?session={session_id.strip()}"
         server = base64.urlsafe_b64encode(self.base_url.encode()).decode().rstrip("=")
         return f"{self.base_url}/server/{server}/session/{session_id.strip()}"
+
+    def set_native_instructions(self, session_id: str, instructions: str) -> None:
+        self._configure_turn(session_id, {"system": instructions})
+
+    def native_pair_code(self) -> str:
+        result = self._wire("POST", "/api/pair", instance=False, quiet=True, timeout=5)
+        code = result.get("code") if isinstance(result, dict) else None
+        if not isinstance(code, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,512}", code):
+            raise OpenCodeError("OpenCode не выдал одноразовый код подключения")
+        return code
+
+    def native_running(self, session_id: str) -> bool:
+        active = _unwrap_data(self._wire("GET", "/api/session/active", quiet=True, timeout=5))
+        if not isinstance(active, dict):
+            raise OpenCodeError("Некорректный список активных сессий OpenCode")
+        return session_id in active
+
+    def native_turn_id(self, session_id: str) -> str:
+        if not self.native_running(session_id):
+            raise OpenCodeError("В OpenCode нет активного запроса")
+        info = self.get_session(session_id, timeout=5)
+        busy = (info.get("time") or {}).get("busy")
+        if not busy or info.get("agent") != "autodeploy-copilot":
+            raise OpenCodeError("Нужна активная сессия агента AutoDeploy")
+        return f"{session_id}:{busy}"
 
     def create_session(self, title="", *, mcp_names=(), **kwargs):
         if mcp_names:
@@ -310,9 +343,10 @@ class OpenCodeV2Client(OpenCodeClient):
     def health(self, timeout=None) -> OpenCodeHealth:
         value = self._wire("GET", "/api/info", timeout=timeout, instance=False)
         if not isinstance(value, dict) or not isinstance(value.get("version"), str):
-            raise OpenCodeError("Некорректный ответ OpenCode /api/info; требуется 2.0.32")
+            raise OpenCodeError("Некорректный ответ OpenCode /api/info")
         if not value["version"].removeprefix("v").startswith("2."):
-            raise OpenCodeError("Требуется OpenCode 2.0.32")
+            raise OpenCodeError("Требуется OpenCode 2.x")
+        self._query_session_route = supports_native_chat(value["version"])
         return OpenCodeHealth(True, value["version"])
 
     def _pages(self, path: str, *, timeout=None, query=None) -> list[dict[str, Any]]:

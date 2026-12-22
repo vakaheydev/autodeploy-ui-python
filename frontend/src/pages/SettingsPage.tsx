@@ -266,7 +266,9 @@ export function SettingsPage() {
     window.setTimeout(() => setFocusTarget(item.target), 0)
     setSearchParams({ section: item.group, field: item.target }, { replace: true })
     setGlobalSearch('')
-    focusSetting(item.target)
+    // The prompt editor focuses its own field once its asynchronous data loads.
+    // A second timer can select text after the operator has started typing.
+    if (!/^itsm-(?:ticket-type|prompt)-\d+$/.test(item.target)) focusSetting(item.target)
   }
 
   const changeValue = (field: SettingField, value: string | boolean) => {

@@ -4,7 +4,7 @@ Status: **implemented for the web Copilot**.
 
 ## OpenCode transport
 
-Supported reference versions are **OpenCode 1.18.18 and 2.0.32**.
+Supported reference versions are **OpenCode 1.18.18, 2.0.32 and 2.6.6**.
 `connection.py` automatically selects `client.py` for 1.x or `client_v2.py` for
 2.x before sending any session mutation. It probes `/api/info` first and falls
 back to `/global/health` only for a missing route or the V1 Web UI HTML response.
@@ -163,6 +163,34 @@ The HTTP endpoints are `GET /api/v1/opencode/mcp/{name}/tools`,
 `POST .../{name}/restart`, and `POST .../{name}/tools/{tool}/policy`
 with `{"policy": "deny" | "ask" | "allow"}`. Restart reconnects the selected
 MCP transport; for remote MCP it does not restart the remote host process.
+
+## Native OpenCode on the home page
+
+For stable 2.x servers starting at 2.6.6, the home page offers the native
+OpenCode workspace first. The Copilot tab keeps the existing React client
+available. Earlier versions use that client exclusively.
+
+The operator opens a new chat explicitly and may supply a ticket ID.
+`POST /api/v1/ai/native` requires a same-origin browser request and the
+`X-AutoDeploy-Native` header. Python creates the restricted agent session,
+installs workflow instructions and passes ticket data separately as
+untrusted user context. On an owned server it obtains a single-use code
+from `/api/pair`. The no-store response lets the iframe use
+`/?session=…#pair=…`. Never log the code or persist it in application storage.
+External servers require their own browser login.
+
+The embedded UI provides full access to the local OpenCode account.
+Only the prepared AutoDeploy session has this workflow's MCP context.
+Changing agent or creating another session in OpenCode leaves that workflow.
+Use **Новый чат** in AutoDeploy to start a fresh managed session after a server
+restart or permission change. OpenCode owns its history. Python keeps native
+workflow bindings in memory for the lifetime of the running application.
+
+For native turns Python checks `/api/session/active`, the current agent and
+the server-reported busy timestamp before accepting workflow tools. The
+form-search and researcher helpers use the initial model. The drafts link
+opens the existing review UI in a separate tab. Refinement uses the original
+agent session. Validation and manual confirmation remain in AutoDeploy.
 
 ## Decision
 
