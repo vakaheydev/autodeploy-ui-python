@@ -16,7 +16,7 @@ export function useTheme() {
     document.documentElement.dataset.theme = theme
     document.documentElement.style.colorScheme = theme
     document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
-      ?.setAttribute('content', theme === 'dark' ? '#0b1220' : '#f4f7fb')
+      ?.setAttribute('content', theme === 'dark' ? '#1c1e1e' : '#eae6dc')
     window.localStorage.setItem('autodeploy.theme', theme)
   }, [theme])
 
