@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import json
-import logging
-import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -16,17 +14,27 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from core.env_manager import EnvManager
 from core.logging_setup import configure_logging
 from webapp import __version__
 from webapp.api import router
 from webapp.ai_api import router as ai_router
 from webapp.ai_service import WebAIService
 from webapp.container import ApplicationContainer
+from webapp.extensions import SERVICE_PROVIDER_KEY, TICKET_PROVIDER_KEY
 from webapp.mcp_server import router as mcp_router
 from webapp.settings import WebSettings
 
 
-_log = logging.getLogger("web.server")
+def _service_modules(settings: WebSettings) -> tuple[str, ...]:
+    values = EnvManager(settings.env_file).load()
+    modules = set()
+    for key in (SERVICE_PROVIDER_KEY, TICKET_PROVIDER_KEY):
+        module, separator, _ = values.get(key, "").strip().partition(":")
+        if module and separator:
+            modules.add(module)
+            modules.add(module.partition(".")[0] + ".integrations")
+    return tuple(sorted(modules))
 
 
 def _secure_response(response, path: str):  # noqa: ANN001
@@ -56,30 +64,20 @@ def create_app(
     configure_logging(
         runtime_settings.log_dir,
         opencode_level=runtime_settings.opencode_log_level,
+        service_modules=_service_modules(runtime_settings),
     )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.container = container_factory(runtime_settings)
         app.state.container.ai = WebAIService(app.state.container)
-        _log.info(
-            "web server startup host=%s port=%s version=%s",
-            runtime_settings.host,
-            runtime_settings.port,
-            __version__,
-        )
         if runtime_settings.auto_connect_opencode:
-            app.state.container.opencode_manager.connect_async(
-                on_error=lambda exc: _log.warning(
-                    "OpenCode auto-connect unavailable error_type=%s", type(exc).__name__
-                )
-            )
+            app.state.container.opencode_manager.connect_async()
         try:
             yield
         finally:
             app.state.container.ai.close()
             app.state.container.opencode_manager.stop()
-            _log.info("web server stopped")
 
     app = FastAPI(
         title="Gravitee AutoDeploy API",
@@ -98,7 +96,6 @@ def create_app(
 
     @app.middleware("http")
     async def security_and_limits(request: Request, call_next):
-        started = time.monotonic()
         request_id = request.headers.get("x-request-id", "")[:100] or uuid.uuid4().hex
         content_length = request.headers.get("content-length")
         if content_length:
@@ -107,11 +104,6 @@ def create_app(
             except ValueError:
                 too_large = True
             if too_large:
-                _log.warning(
-                    "api request rejected request_id=%s method=%s reason=request_too_large",
-                    request_id,
-                    request.method,
-                )
                 response = JSONResponse(
                     status_code=413,
                     content={"error": {"code": "request_too_large", "message": "Request body слишком большой"}},
@@ -127,11 +119,6 @@ def create_app(
             # TestClient и reverse local port могут передать текущий Host.
             allowed.add(f"http://{request.headers.get('host', '')}")
             if origin.rstrip("/") not in allowed:
-                _log.warning(
-                    "api request rejected request_id=%s method=%s reason=origin_rejected",
-                    request_id,
-                    request.method,
-                )
                 response = JSONResponse(
                     status_code=403,
                     content={"error": {"code": "origin_rejected", "message": "Недоверенный Origin"}},
@@ -147,11 +134,6 @@ def create_app(
             async for chunk in request.stream():
                 received += len(chunk)
                 if received > runtime_settings.max_request_bytes:
-                    _log.warning(
-                        "api request rejected request_id=%s method=%s reason=request_too_large",
-                        request_id,
-                        request.method,
-                    )
                     response = JSONResponse(
                         status_code=413,
                         content={"error": {
@@ -164,36 +146,7 @@ def create_app(
                 chunks.append(chunk)
             # Starlette checks this cache before reporting a consumed stream.
             request._body = b"".join(chunks)  # type: ignore[attr-defined]
-        try:
-            response = await call_next(request)
-        except Exception:
-            _log.exception(
-                "api request crashed request_id=%s method=%s path=%s duration_ms=%d",
-                request_id,
-                request.method,
-                request.url.path[:300],
-                int((time.monotonic() - started) * 1000),
-            )
-            raise
-        route = request.scope.get("route")
-        route_path = str(getattr(route, "path", request.url.path))[:300]
-        duration_ms = int((time.monotonic() - started) * 1000)
-        level = (
-            logging.WARNING
-            if response.status_code >= 400
-            else logging.INFO
-            if request.method not in {"GET", "HEAD", "OPTIONS"}
-            else logging.DEBUG
-        )
-        _log.log(
-            level,
-            "api request request_id=%s method=%s route=%s status=%d duration_ms=%d",
-            request_id,
-            request.method,
-            route_path,
-            response.status_code,
-            duration_ms,
-        )
+        response = await call_next(request)
         response.headers["x-request-id"] = request_id
         return _secure_response(response, request.url.path)
 
@@ -217,13 +170,12 @@ def create_app(
 
     @app.exception_handler(Exception)
     async def unhandled_error(_request: Request, exc: Exception):
-        _log.exception("unhandled API error", exc_info=exc)
         return JSONResponse(
             status_code=500,
             content={
                 "error": {
                     "code": "internal_error",
-                    "message": "Внутренняя ошибка сервера. Подробности записаны в лог.",
+                    "message": "Внутренняя ошибка сервера.",
                 }
             },
         )

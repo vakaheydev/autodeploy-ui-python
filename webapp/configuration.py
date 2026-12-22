@@ -140,7 +140,7 @@ def _specs() -> tuple[SettingSpec, ...]:
             "OpenCode",
             "select",
             "INFO",
-            "Один уровень для терминала, файла и UI. OFF отключает записи, но не чтение stdout/stderr.",
+            "Уровень для отдельного файла opencode.log. OFF отключает записи, но не чтение stdout/stderr.",
             choices=OPENCODE_LOG_LEVELS,
         ),
         SettingSpec(

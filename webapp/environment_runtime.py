@@ -94,8 +94,7 @@ class EnvironmentRuntime:
                     type(exc).__name__,
                 )
                 raise EnvironmentChangeRejected(
-                    "Не удалось подготовить выбранное окружение. "
-                    "Подробности записаны в лог сервера."
+                    "Не удалось подготовить выбранное окружение."
                 ) from exc
             _log.info(
                 "environment hook completed previous=%s current=%s duration_ms=%d",

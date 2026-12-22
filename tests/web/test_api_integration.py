@@ -81,6 +81,75 @@ def request(base: str, path: str, *, method: str = "GET", body=None, headers=Non
 
 
 @pytest.mark.integration
+def test_server_only_emits_service_messages_on_unhandled_error(tmp_path: Path):
+    port = free_port()
+    (tmp_path / ".env").write_text("AUTODEPLOY_SERVICE_PROVIDER=private_adapter:factory\n")
+    environment = {
+        **os.environ,
+        "AUTODEPLOY_HOST": "127.0.0.1",
+        "AUTODEPLOY_PORT": str(port),
+        "AUTODEPLOY_OPEN_BROWSER": "false",
+        "AUTODEPLOY_OPENCODE_AUTO_CONNECT": "false",
+        "AUTODEPLOY_OPENCODE_LOG_LEVEL": "DEBUG",
+        "AUTODEPLOY_DATA_DIR": str(tmp_path),
+        "AUTODEPLOY_ENV_FILE": str(tmp_path / ".env"),
+        "AUTODEPLOY_LOG_DIR": str(tmp_path),
+        "PYTHONPATH": os.pathsep.join([str(tmp_path), os.environ.get("PYTHONPATH", "")]),
+    }
+    (tmp_path / "private_adapter.py").write_text(
+        "from webapp.extensions import default_services as factory\n"
+    )
+    script = """
+import logging
+from webapp.api import router
+from webapp.__main__ import main
+
+@router.post("/test-service")
+def operation():
+    logging.getLogger("web.forms").error("UI operation")
+    logging.getLogger("opencode.manager").debug("diagnostic")
+    logging.getLogger("services.orders").info("processing order")
+    try:
+        raise RuntimeError("private response body")
+    except RuntimeError:
+        logging.getLogger("private_adapter").exception("invalid order token=hidden123", stack_info=True)
+        raise
+
+main()
+"""
+    process = subprocess.Popen(
+        [sys.executable, "-c", script], cwd=Path(__file__).resolve().parents[2],
+        env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )
+    base = f"http://127.0.0.1:{port}"
+    try:
+        deadline = time.monotonic() + 15
+        while process.poll() is None and time.monotonic() < deadline:
+            try:
+                if request(base, "/api/v1/health")[0] == 200:
+                    break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            pytest.fail("Server failed to start")
+        status, _, body = request(base, "/api/v1/test-service", method="POST")
+        assert status == 500
+        assert b"private response" not in body
+        assert request(base, "/api/v1/health")[0] == 200
+    finally:
+        process.terminate()
+        console, _ = process.communicate(timeout=10)
+    for output in (console, (tmp_path / "autodeploy.log").read_text(encoding="utf-8")):
+        assert len(output.splitlines()) == 2, output
+        assert output.count("services.orders: processing order") == 1
+        assert output.count("private_adapter: invalid order token=[REDACTED]") == 1
+        assert "hidden123" not in output
+        assert "private response" not in output
+        assert "Traceback" not in output
+    assert "diagnostic" in (tmp_path / "opencode.log").read_text(encoding="utf-8")
+
+
+@pytest.mark.integration
 @pytest.mark.parametrize("body", [
     {"password": "invalid-secret", "unexpected": "also-secret"},
     {"password": {"secret": "invalid-secret"}},

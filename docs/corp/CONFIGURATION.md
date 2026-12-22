@@ -159,8 +159,8 @@ AutoDeploy, он также binds localhost. Один OpenCode server может
 `OPENCODE_SERVER_URL` при startup. Это не означает автоматически «создать
 OpenCode process»: подключение и создание — разные явные действия UI.
 
-`AUTODEPLOY_OPENCODE_LOG_LEVEL` управляет всеми записями `opencode.*` в
-терминале, `autodeploy.log` и UI-журнале. Допустимые значения: `OFF`, `ERROR`,
+`AUTODEPLOY_OPENCODE_LOG_LEVEL` управляет записями `opencode.*` в отдельном
+файле `opencode.log`. Допустимые значения: `OFF`, `ERROR`,
 `WARNING`, `INFO`, `DEBUG`. Изменение через frontend применяется сразу. При
 `OFF` stdout/stderr дочернего `opencode serve` продолжают читаться и молча
 отбрасываются, чтобы заполненный pipe не остановил процесс.

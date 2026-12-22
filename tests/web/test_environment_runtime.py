@@ -72,7 +72,7 @@ def test_expected_rejection_is_kept_and_unexpected_error_is_hidden(
     with pytest.raises(extensions.EnvironmentChangeRejected) as caught:
         runtime.activate("test_int", "prod_int")
     assert "private-token-value" not in str(caught.value)
-    assert "Подробности записаны в лог" in str(caught.value)
+    assert str(caught.value) == "Не удалось подготовить выбранное окружение."
 
 
 def test_hook_calls_are_serialized(

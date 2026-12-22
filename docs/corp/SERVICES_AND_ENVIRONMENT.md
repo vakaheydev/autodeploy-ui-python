@@ -177,8 +177,8 @@ hook(previous_environment: str | None, environment: str) -> None
 - normal return разрешает переключение;
 - `EnvironmentChangeRejected(message)` возвращает safe HTTP 422 рядом с
   environment picker;
-- текст любого другого exception скрывается от браузера, traceback остаётся в
-  server log;
+- текст любого другого исключения скрывается от браузера. Сервис сам записывает
+  безопасное описание причины сбоя;
 - при отказе frontend сохраняет прежнее окружение.
 
 Hook должен быть быстрым и идемпотентным. Он подходит для проверки доступности,
@@ -219,8 +219,15 @@ fallback-инструкции. Оператор может переопреде�
 
 Логируйте operation, service, environment, HTTP status, duration и request ID.
 Не логируйте Authorization, `.env`, raw confidential body, полный ticket/PR и
-query с secrets. Пользовательская ошибка должна объяснять, что можно исправить;
-server log — сохранять exception type/traceback для диагностики.
+query с secrets. Пользовательская ошибка должна объяснять, что можно исправить.
+
+Веб-сервер выводит в консоль и `autodeploy.log` только сообщения сервисов.
+Используйте `logging.getLogger(__name__)` в пакете `services`, в модулях
+провайдеров сервисов и заявок или в пакете `integrations` корпоративной
+реализации. Для других модулей используйте явное имя, например
+`logging.getLogger("services.itsm")`. Запишите причину ошибки в самом сервисе.
+Даже при `logger.exception(...)` в журнал попадёт только сообщение без стека
+и автоматической подстановки текста исключения. UI не дублирует ошибки.
 
 Стандартные server logs:
 

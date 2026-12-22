@@ -439,8 +439,8 @@ PUT  /api/v1/plugins/ai-policy
 
 `state`, `validate` и operation получают `plugin_version`. Stale version даёт
 HTTP 409, неизвестный plugin/operation — 404, ошибка входных данных — 422.
-Unexpected corporate exception остаётся 500 и записывается server logger; не
-подменяйте её ложным успешным результатом.
+При неожиданном исключении верните HTTP 500 и запишите безопасную причину в
+сервисе. Не подменяйте ошибку ложным успешным результатом.
 
 ## Тестовый шаблон
 

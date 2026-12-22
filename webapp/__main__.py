@@ -22,7 +22,8 @@ def main() -> None:
         host=settings.host,
         port=settings.port,
         access_log=False,
-        log_level="info",
+        # Uvicorn's default stderr handler bypasses the service-only filter.
+        log_config=None,
     )
 
 

@@ -269,7 +269,7 @@ PUT /api/v1/settings/itsm-ai-prompts
 или human confirmation. Public core удаляет похожие на секреты присваивания,
 ограничивает `ticket_type` 200 символами и суммарные инструкции 16 000
 символами. Неверный return type или exception hook останавливает именно
-ITSM→AI операцию с безопасной ошибкой; traceback остаётся в server log.
+ITSM→AI операцию с безопасной ошибкой. Причину записывает сервис без traceback.
 
 Если `itsm-ai-prompts.json` отсутствует, поведение полностью совпадает с
 corporate hook. Если файл повреждён или не читается, settings endpoint показывает

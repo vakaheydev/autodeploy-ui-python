@@ -89,8 +89,11 @@ batch shares the current model, thinking variant and environment.
 Logs:
 
 - launcher/update: `logs/launcher.log`;
-- Python API, forms and OpenCode integration: `logs/autodeploy.log` plus rotated
-  `autodeploy.log.1` ... `.5`;
+- Business services write to the terminal at INFO and above and to
+  `logs/autodeploy.log` at DEBUG and above. Both omit UI requests, framework
+  diagnostics, stack traces and exception bodies.
+- OpenCode integration diagnostics go to `logs/opencode.log` only. Both log
+  files rotate at 5 MiB and retain five backups.
 - OpenCode's own upstream log remains in its normal OpenCode data directory.
 
 ## Update protocol

@@ -434,8 +434,9 @@ ticket/action/environment/version.
 - `TicketNotFound` → HTTP 404;
 - `TicketUserError("безопасный текст")` → HTTP 422 с текстом для оператора;
 - устаревшая карточка → HTTP 409;
-- нарушение public view-model contract → HTTP 502, детали только в server log;
-- необработанная ошибка integration → HTTP 502, traceback только в server log.
+- нарушение public view-model contract → HTTP 502;
+- необработанная ошибка integration → HTTP 502. Сервис записывает безопасное
+  описание ошибки без traceback.
 
 Не помещайте в `TicketUserError` raw response, Authorization, token, password,
 cookie, персональные данные сверх того, что пользователь и так видит в карточке,
